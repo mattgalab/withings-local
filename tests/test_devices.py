@@ -24,3 +24,13 @@ def test_wpp_characteristic_per_profile():
 
 def test_sync_ok_only_where_known():
     assert BODY_SMART.sync_ok and not BODY_COMP.sync_ok
+
+
+def test_body_plus_wbs05s_profile():
+    from withings_wpp.devices import BODY_PLUS
+
+    assert profile_for(["00000020-5749-5448-000d-001122334455"], {}) is BODY_PLUS
+    assert profile_for(["00000020-5749-5448-0005-001122334455"], {}) is None  # WBS05: untested
+    assert BODY_PLUS.is_wpp_characteristic("00000024-5749-5448-000d-000000000000")
+    assert not BODY_PLUS.is_wpp_characteristic(NEW_WPP)
+    assert not BODY_PLUS.sync_ok

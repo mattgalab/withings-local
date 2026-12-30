@@ -127,3 +127,23 @@ def test_device_path_needs_local_linux_adapter(hass):
         with pytest.raises(pairing.PairingUnsupported) as err:
             pairing.device_path(hass, service_info())
     assert err.value.reason == "pairing_not_available"
+
+
+async def test_just_works_pairing_needs_no_code():
+    fake = FakeBus(ask=False)
+    registered = []
+    original = fake.call
+
+    async def call(msg):
+        if msg.member == "RegisterAgent":
+            registered.append(msg.body[1])
+        return await original(msg)
+
+    fake.call = call
+    with patch.object(pairing, "MessageBus", lambda **kw: fake):
+        s = pairing.PairingSession(PATH, just_works=True)
+        assert await s.start() is False
+        await s.wait_until_paired()
+        await s.close()
+    assert registered == ["NoInputNoOutput"]
+    assert fake.paired and "Disconnect" in fake.calls and not fake.agents

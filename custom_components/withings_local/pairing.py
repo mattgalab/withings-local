@@ -31,6 +31,8 @@ _LOGGER = logging.getLogger(__name__)
 
 BLUEZ = "org.bluez"
 AGENT_CAPABILITY = "KeyboardOnly"
+# Body+ has no passkey: it bonds with "Just Works".
+JUST_WORKS_CAPABILITY = "NoInputNoOutput"
 # BlueZ cancels an unanswered agent request after ~25 s and the kernel's pairing timeout is 30 s.
 PASSKEY_REQUEST_TIMEOUT = 30.0
 PASSKEY_ENTRY_TIMEOUT = 25.0
@@ -121,8 +123,9 @@ def _check(reply: Message, what: str) -> Message:
 class PairingSession:
     """One attempt: register the agent, Pair(), wait for the passkey request, answer it."""
 
-    def __init__(self, device_path: str) -> None:
+    def __init__(self, device_path: str, *, just_works: bool = False) -> None:
         self.device_path = device_path
+        self.just_works = just_works
         self.agent_path = f"/org/home_assistant/withings_local/agent_{secrets.token_hex(4)}"
         self._bus: MessageBus | None = None
         self._agent: PasskeyAgent | None = None
@@ -145,10 +148,11 @@ class PairingSession:
         self._bus = await MessageBus(bus_type=BusType.SYSTEM, negotiate_unix_fd=False).connect()
         if await self.is_paired():
             return True
+        capability = JUST_WORKS_CAPABILITY if self.just_works else AGENT_CAPABILITY
         self._agent = PasskeyAgent()
         self._bus.export(self.agent_path, self._agent)
         _check(
-            await self._call("/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", "os", [self.agent_path, AGENT_CAPABILITY]),
+            await self._call("/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", "os", [self.agent_path, capability]),
             "registering the pairing agent",
         )
         # Pair() connects if needed and returns once pairing has finished.
@@ -177,6 +181,11 @@ class PairingSession:
     async def submit_passkey(self, passkey: int) -> None:
         assert self._agent is not None and self._pair_task is not None
         self._agent.provide_passkey(passkey)
+        await self.wait_until_paired()
+
+    async def wait_until_paired(self) -> None:
+        """Wait for Pair() to finish and check that BlueZ stored the bond."""
+        assert self._pair_task is not None
         try:
             reply = await asyncio.wait_for(asyncio.shield(self._pair_task), PAIRING_RESULT_TIMEOUT)
         except TimeoutError as err:

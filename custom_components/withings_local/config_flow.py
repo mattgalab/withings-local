@@ -22,7 +22,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
-from .const import BODY_COMP_MODEL_ID, BODY_MODEL_ID, BODY_SMART_MODEL_ID, CONF_KL, CONF_MODEL_ID, CONF_USERS, DOMAIN, LOCAL_NAME_PREFIX, SUPPORTED_MODELS
+from .const import BODY_COMP_MODEL_ID, BODY_MODEL_ID, BODY_PLUS_MODEL_ID, BODY_SMART_MODEL_ID, CONF_KL, CONF_MODEL_ID, CONF_USERS, DOMAIN, LOCAL_NAME_PREFIX, SUPPORTED_MODELS
 from .classic_pairing import ClassicPairingSession
 from .coordinator import is_setup_mode
 from .pairing import PairingFailed, PairingSession, PairingUnsupported, device_path
@@ -274,6 +274,13 @@ class WithingsLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if self._model_id == BODY_COMP_MODEL_ID
             else (
+                "1. Choose *Pair now*.\n"
+                "2. **Hold the button under the scale for 3 seconds** (setup mode). "
+                "Home Assistant pairs without a code.\n\n"
+                "The scale may show 'Setup failed' afterward. That's harmless."
+            )
+            if self._model_id == BODY_PLUS_MODEL_ID
+            else (
                 "1. **Hold the button under the scale for 3 seconds** (setup mode).\n"
                 "2. Choose *Pair now*. The scale shows a 6-digit code, which you'll enter next."
             )
@@ -297,6 +304,7 @@ class WithingsLocalConfigFlow(ConfigFlow, domain=DOMAIN):
                 progress_action={
                     BODY_MODEL_ID: "wait_for_scale_wbs06",
                     BODY_COMP_MODEL_ID: "wait_for_scale_body_comp",
+                    BODY_PLUS_MODEL_ID: "wait_for_scale_body_plus",
                 }.get(self._model_id, "wait_for_scale"),
                 progress_task=self._pair_task,
             )
@@ -337,11 +345,14 @@ class WithingsLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             await ClassicPairingSession(device_path(self.hass, service_info)).pair()
             _LOGGER.info("%s: Classic Bluetooth bond confirmed", self._name)
             return True
-        self._pairing = PairingSession(
-            device_path(self.hass, service_info)
-        )
+        just_works = self._model_id == BODY_PLUS_MODEL_ID
+        self._pairing = PairingSession(device_path(self.hass, service_info), just_works=just_works)
         if await self._pairing.start():
             _LOGGER.info("%s: Bluetooth already paired with Home Assistant", self._name)
+            return True
+        if just_works:
+            await self._pairing.wait_until_paired()
+            _LOGGER.info("%s: paired without a code", self._name)
             return True
         await self._pairing.wait_for_passkey_request()
         _LOGGER.info("%s: the scale shows its code; waiting for the user to enter it", self._name)

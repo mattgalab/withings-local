@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from custom_components.withings_local.withings_wpp import account
 
@@ -566,3 +566,44 @@ def test_body_comp_identity_mac_from_setup_fd77() -> None:
     assert scale_model_id(info) == BODY_COMP_MODEL_ID
     assert scale_identity_mac(info, BODY_COMP_MODEL_ID) == "00:11:22:33:44:55"
     assert scale_identity_mac(body_comp_info(), BODY_COMP_MODEL_ID) is None
+
+
+async def test_body_plus_discovered_and_paired_without_code(hass: HomeAssistant, mock_bluetooth) -> None:
+    from custom_components.withings_local.const import BODY_PLUS_MODEL_ID
+
+    from .conftest import BODY_PLUS_UUID
+
+    info = service_info(name="Body+ 55", uuid=BODY_PLUS_UUID)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=info)
+    assert result["description_placeholders"] == {"name": "Body+ 55"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "manual"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_KL: TEST_KL})
+    assert "without a code" in result["description_placeholders"]["pairing_instructions"]
+
+    session = FakeSession()
+    session.wait_until_paired = AsyncMock()
+
+    def fake_register(hass, callback, address):
+        info.time = 1e12
+        hass.loop.call_soon(callback, info)
+        return lambda: None
+
+    base = "custom_components.withings_local.config_flow."
+    with (
+        patch(base + "bluetooth.async_register_advertisement_callback", fake_register),
+        patch(base + "device_path", return_value="/org/bluez/hci0/dev_00_11_22_33_44_55"),
+        patch(base + "PairingSession", return_value=session) as pairing,
+        patch("custom_components.withings_local.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "pair_now"})
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(result["flow_id"])
+        if result["type"] is not FlowResultType.CREATE_ENTRY:
+            result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert pairing.call_args.kwargs == {"just_works": True}
+    session.wait_until_paired.assert_awaited_once()
+    assert session.closed
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {"address": ADDRESS, CONF_KL: TEST_KL, CONF_MODEL_ID: BODY_PLUS_MODEL_ID}

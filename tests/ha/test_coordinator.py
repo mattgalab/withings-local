@@ -337,3 +337,19 @@ async def test_body_comp_sync_uses_its_profile(hass, mock_bluetooth) -> None:
         data = await coordinator._async_sync(body_comp_info())  # noqa: SLF001
     assert session.call_args.kwargs["profile"] is BODY_COMP
     assert data.users[ALICE].values == {"weight": 70.0}
+
+
+def test_body_plus_new_data_and_pairing_signal() -> None:
+    from custom_components.withings_local.const import BODY_PLUS_MODEL_ID
+    from custom_components.withings_local.coordinator import is_setup_mode
+
+    from .conftest import BODY_PLUS_UUID
+
+    installed = service_info(name="Body+ 55", uuid=BODY_PLUS_UUID, mfr=None)
+    setup = service_info(name="Body+ 55", uuid="00000020-5749-5448-000d-000000000000", mfr=None)
+    assert has_new_data(installed, BODY_PLUS_MODEL_ID)
+    assert not has_new_data(setup, BODY_PLUS_MODEL_ID)
+    assert not has_new_data(service_info(mfr=None), BODY_PLUS_MODEL_ID)  # a Body Smart's advertisement
+    # Any Body+ advertisement can start pairing; other models' can't.
+    assert is_setup_mode(installed, BODY_PLUS_MODEL_ID) and is_setup_mode(setup, BODY_PLUS_MODEL_ID)
+    assert not is_setup_mode(service_info(uuid=SETUP_UUID), BODY_PLUS_MODEL_ID)

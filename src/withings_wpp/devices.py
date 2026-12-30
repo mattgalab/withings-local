@@ -50,7 +50,17 @@ BODY_COMP = DeviceProfile(
     sync_ok=False,
 )
 
-PROFILES = {p.model_id: p for p in (BODY_SMART, BODY_COMP)}
+# Body+ in its later revision (WBS05S, bootloader 8). The earlier WBS05 has model ID 0x0005.
+BODY_PLUS = DeviceProfile(
+    model_id=0x000D,
+    name="Body+",
+    model_code="WBS05S",
+    is_wpp_characteristic=lambda uuid: uuid.startswith("00000024") and WITH_MARKER in uuid,
+    # Reconnects work without SYNC_OK, so don't send it: we don't know what it does on this model.
+    sync_ok=False,
+)
+
+PROFILES = {p.model_id: p for p in (BODY_SMART, BODY_COMP, BODY_PLUS)}
 
 
 def model_ids(service_uuids, service_data: dict) -> set[int]:
